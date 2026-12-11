@@ -278,6 +278,7 @@ function viewBills(){
   <div class="grid2"><div class="mini g4"><div class="l">التزامات الشهر (تقريبًا)</div><div class="v">${money(Math.round(tot))}</div></div><div class="mini g3"><div class="l">اتسدد الشهر ده</div><div class="v"><span class="num">${paid}/${DB.obligations.filter(o=>o.freq==='monthly'&&oblStatus(o).st!=='done').length}</span></div></div></div>
   ${groups.map(([t,f])=>{const l=DB.obligations.filter(f);if(!l.length)return'';return`<h2>${t}</h2><div class="card list">${l.map(o=>{const s=oblStatus(o);return`<div class="it" data-obl="${o.id}"><div class="ic" style="background:${CATS[o.cat]?.c||'#555'}30">${CATS[o.cat]?.e||'📅'}</div><div class="mid"><div class="t">${esc(o.name)}${o.review?' 🔍':''}</div><div class="s">${o.variable?'حوالي ':''}${money(o.amount)} · ${o.freq==='monthly'?'يوم '+(o.dueDay||1)+(o.graceDay&&o.graceDay!==o.dueDay?'–'+o.graceDay:''):FREQ[o.freq]} · ${METHODS[o.method]||''}${o.endMonth?' · آخره '+fmtM(o.endMonth):''}</div></div><span class="tag ${s.cls}">${esc(s.label)}</span></div>`}).join('')}</div>`}).join('')}
   ${intr.length?`<h2>فوايد الديون الشهرية</h2><div class="card list">${intr.map(d=>{const s=debtStatus(d);return`<div class="it" data-debt="${d.id}"><div class="ic" style="background:#ffffff10">💳</div><div class="mid"><div class="t">فايدة ${esc(d.name)}</div><div class="s">${d.interestEst?'حوالي '+money(d.interestEst)+' · ':''}يوم ${d.interestDay}</div></div><span class="tag ${s.cls}">${esc(s.label)}</span></div>`}).join('')}</div>`:''}
+  ${DB.obligations.length?'':'<div class="card empty">مفيش التزامات لسه<br><button class="btn small" data-act="code" style="margin-top:10px">📋 الصق كود البيانات</button></div>'}
   <button class="btn sec" data-act="addObl" style="margin-top:8px">＋ ضيف التزام جديد</button>
   <button class="btn sec" data-act="ics" style="margin-top:10px">📅 ضيف المواعيد لتقويم الآيفون (تنبيهات)</button>`;
 }
@@ -292,7 +293,7 @@ function viewDebts(){
     return`<div class="card" data-debt="${d.id}"><div class="row" style="align-items:flex-start"><div><h3>${esc(d.name)}</h3><div class="sub">${DEBT_TYPES[d.type]||''}${d.owner&&d.type==='credit'?' · '+OWNERS[d.owner]:''}${d.rate?' · فايدة ~'+d.rate+'% في الشهر':(d.interestDay?'':' · من غير فايدة')}</div></div><div style="text-align:left;flex:none"><div style="font-weight:800;font-size:18px">${money(b)}</div>${b<=0?'<span class="tag paid">خلص 🎉</span>':''}</div></div>
     <div class="bar"><i style="width:${p}%;background:var(--good)"></i></div>
     <div class="row" style="margin-top:8px;flex-wrap:wrap;gap:6px;justify-content:flex-start">${s&&b>0?`<span class="tag ${s.cls}" style="flex:none">${esc(s.label)}</span>`:''}${dl&&b>0?`<span class="tag ${dl.cls}" style="flex:none">${esc(dl.label)}</span>`:''}${d.onSalary&&b>0?'<span class="tag due" style="flex:none">يتسدد من أول مرتب</span>':''}</div>
-    ${d.note?`<div class="sub" style="margin-top:6px">${esc(d.note)}</div>`:''}</div>`}).join('')||'<div class="empty">مفيش ديون متسجلة</div>'
+    ${d.note?`<div class="sub" style="margin-top:6px">${esc(d.note)}</div>`:''}</div>`}).join('')||'<div class="empty">مفيش ديون متسجلة<br><button class="btn small" data-act="code" style="margin-top:10px">📋 الصق كود البيانات</button></div>'
   :`<div class="card"><h3>الترتيب المقترح</h3><div class="sub" style="margin-bottom:8px">اللي ليه ميعاد قريب الأول (عشان العلاقات والوعد)، بعدين الأغلى فايدة، وآخر حاجة اللي من غير فايدة ومن غير ميعاد.</div><div class="list">${plan.map((d,i)=>`<div class="it"><div class="ic g${(i%6)+1}" style="color:#fff;font-weight:800">${i+1}</div><div class="mid"><div class="t">${esc(d.name)}</div><div class="s">${esc(d.why)}</div></div><div class="amt">${money(debtBalance(d))}</div></div>`).join('')}</div></div>
   <div class="card"><h3>احسب خطتك</h3><label class="f"><span>هتقدر تحط كام في الديون كل مرتب (فوق الفوايد)؟</span><input id="planAmt" inputmode="decimal" placeholder="مثلًا 5000" value="${DB.settings.planAmt||''}"></label><div id="planOut"></div></div>`}
   <button class="btn sec" data-act="addDebt" style="margin-top:6px">＋ ضيف دين جديد</button>`;
@@ -388,7 +389,7 @@ function viewSettings(){const s=DB.settings;
   <h2>التنبيهات</h2><div class="card"><div class="sub" style="margin-bottom:10px">التنبيهات جوه التطبيق شغالة دايمًا. عشان يجيلك تنبيه والتطبيق مقفول: ضيف المواعيد لتقويم الآيفون (بينبهك قبلها بيوم وفي يومها).</div>
   <button class="btn sec" data-act="ics">📅 ضيف المواعيد للتقويم</button><div style="height:10px"></div><button class="btn sec" data-act="notif">${s.notif?'✓ إشعارات التطبيق شغالة':'🔔 فعّل إشعارات التطبيق'}</button></div>
   <h2>نسخة احتياطية</h2><div class="card"><div class="sub" style="margin-bottom:10px">البيانات كلها على موبايلك بس. خد نسخة كل أسبوع واحفظها في Files أو iCloud.${s.lastBackup?' آخر نسخة: '+fmtD(s.lastBackup):''}</div>
-  <button class="btn" data-act="export">⬇️ خد نسخة احتياطية</button><div style="height:10px"></div><label class="btn sec" style="display:block;text-align:center">⬆️ استرجع / استورد ملف<input type="file" id="impFile" accept=".json,application/json" hidden></label>
+  <button class="btn" data-act="export">⬇️ خد نسخة احتياطية</button><div style="height:10px"></div><button class="btn sec" data-act="code">📋 الصق كود البيانات</button><div style="height:10px"></div><label class="btn sec" style="display:block;text-align:center">⬆️ استرجع / استورد ملف<input type="file" id="impFile" accept=".json,application/json" hidden></label>
   <div style="height:10px"></div><button class="btn danger" data-act="wipe">امسح كل البيانات</button></div>`}
 
 /* ---------- الأحداث ---------- */
@@ -411,6 +412,7 @@ const ACT={
   setPin(){pinSetup(()=>{toast('الرقم السري اتغير ✓');render()})},
   async faceid(){try{await registerFaceId();toast('Face ID اتفعّل ✓');render()}catch(e){toast('معرفتش أفعّل Face ID: '+(e.message||e))}},
   async notif(){if(!('Notification' in window)){toast('لازم تفتح التطبيق من الشاشة الرئيسية الأول');return}const p=await Notification.requestPermission();DB.settings.notif=p==='granted';save();toast(p==='granted'?'الإشعارات اتفعلت ✓':'الإشعارات اترفضت');render()},
+  code(){pasteCodeSheet()},
   ics(){downloadICS()},export(){exportData()},
   wipe(){openSheet(`<h2>متأكد؟</h2><p class="sub">ده هيمسح كل حاجة من الموبايل. خد نسخة احتياطية الأول.</p><input id="cf" placeholder="اكتب: امسح"><div style="height:12px"></div><button class="btn danger" id="ok">امسح</button>`,b=>b.querySelector('#ok').onclick=()=>{if(norm(b.querySelector('#cf').value)!=='امسح')return toast('اكتب كلمة امسح');localStorage.removeItem(KEY);location.reload()})},
   saveBud(){document.querySelectorAll('[data-bud]').forEach(i=>{const v=+digits(i.value)||0;if(v)DB.budgets[i.dataset.bud]=v;else delete DB.budgets[i.dataset.bud]});save();toast('الميزانية اتحفظت ✓');render()},
@@ -543,10 +545,18 @@ async function shareFile(blob,name){const file=new File([blob],name,{type:blob.t
   if(navigator.canShare&&navigator.canShare({files:[file]})){try{await navigator.share({files:[file],title:name});return true}catch(e){if(e.name==='AbortError')return false}}
   const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();a.remove();return true}
 async function exportData(){const ok=await shareFile(new Blob([JSON.stringify(DB,null,1)],{type:'application/json'}),'masroofi-backup-'+today()+'.json');if(ok){DB.settings.lastBackup=today();save();render()}}
+function applyImport(d){
+  if(d.v&&d.settings){const keep=DB.settings;DB=Object.assign(blank(),d,{settings:Object.assign(blank().settings,d.settings,{pinHash:keep.pinHash||d.settings.pinHash,salt:keep.pinHash?keep.salt:d.settings.salt,webauthnId:keep.webauthnId,setupDone:keep.setupDone||d.settings.setupDone})});return true}
+  if(d.starter){DB.obligations=d.obligations||[];DB.debts=d.debts||[];if(d.budgets)DB.budgets=Object.assign({},d.budgets,DB.budgets);if(d.name&&!DB.settings.name)DB.settings.name=d.name;return true}
+  return false}
+async function decodeCode(code){code=String(code).trim().replace(/\s+/g,'');const m=code.match(/HSL1[:_-]([A-Za-z0-9\-_]+)/);if(!m)throw new Error('code');
+  const bytes=unb64(m[1]);const ds=new DecompressionStream('deflate-raw');const txt=await new Response(new Blob([bytes]).stream().pipeThrough(ds)).text();return JSON.parse(txt)}
+function pasteCodeSheet(after){openSheet(`<h2 style="margin-top:0">📋 الصق كود البيانات</h2><div class="sub" style="margin-bottom:10px">انسخ الكود اللي بيبدأ بـ HSL1 من الشات والصقه هنا.</div><textarea id="code" placeholder="HSL1:..." style="direction:ltr;font-size:12px"></textarea><div style="height:10px"></div><button class="btn sec" id="pst">الصق من الكليبورد</button><div style="height:10px"></div><button class="btn" id="ok">استورد</button>`,b=>{
+  b.querySelector('#pst').onclick=async()=>{try{b.querySelector('#code').value=await navigator.clipboard.readText()}catch(e){toast('دوس جوه المربع واختار Paste')}};
+  b.querySelector('#ok').onclick=async()=>{try{const d=await decodeCode(b.querySelector('#code').value);if(!applyImport(d))throw 0;save();closeSheet();toast(`✓ اتحمّل ${DB.obligations.length} التزام و ${DB.debts.length} دين`);after?after():render()}catch(e){toast('الكود ده مش مظبوط، اتأكد إنك نسخته كله')}}})}
+async function hashImport(){const h=decodeURIComponent(location.hash||'');if(!h.includes('HSL1'))return;try{const d=await decodeCode(h);if(applyImport(d)){save();history.replaceState(null,'',location.pathname);setTimeout(()=>toast(`✓ اتحمّل ${DB.obligations.length} التزام و ${DB.debts.length} دين`),600)}}catch(e){}}
 function importFile(f){if(!f)return;const r=new FileReader();r.onload=()=>{try{const d=JSON.parse(r.result);
-  if(d.v&&d.settings){const keep=DB.settings;DB=Object.assign(blank(),d,{settings:Object.assign(blank().settings,d.settings,{pinHash:keep.pinHash||d.settings.pinHash,salt:keep.pinHash?keep.salt:d.settings.salt,webauthnId:keep.webauthnId})});}
-  else if(d.starter){DB.obligations=d.obligations||[];DB.debts=d.debts||[];if(d.name&&!DB.settings.name)DB.settings.name=d.name}
-  else throw 0;save();toast('اتستورد ✓');render()}catch(e){toast('الملف ده مش مفهوم')}};r.readAsText(f)}
+  if(!applyImport(d))throw 0;save();toast('اتستورد ✓');render()}catch(e){toast('الملف ده مش مفهوم')}};r.readAsText(f)}
 
 /* ---------- القفل: رقم سري + Face ID ---------- */
 async function hash(pin){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(DB.settings.salt+':'+pin));return[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}
@@ -576,8 +586,9 @@ function onboarding(){const L=$('#lock');L.classList.remove('hidden');
   <label class="f"><span>اسمك</span><input id="oNm" placeholder="محمد"></label>
   <label class="f"><span>معاك كام فلوس دلوقتي (كل الحسابات + الكاش)؟</span><input id="oBal" inputmode="decimal" placeholder="مثلًا 3000"></label>
   <label class="f"><span>المرتب الجاي متوقع امتى؟ (لو عارف)</span><input id="oPay" type="date"></label>
-  <label class="btn sec" style="display:block;text-align:center;margin-bottom:10px">📄 عندي ملف بيانات (الديون والالتزامات)<input type="file" id="oFile" accept=".json,application/json" hidden></label><div id="oFileOk" class="sub" style="text-align:center;margin-bottom:10px"></div>
+  <button class="btn sec" id="oCode" style="margin-bottom:10px">📋 عندي كود بيانات (الديون والالتزامات)</button><label class="btn sec" style="display:block;text-align:center;margin-bottom:10px">📄 أو عندي ملف بيانات<input type="file" id="oFile" accept=".json,application/json" hidden></label><div id="oFileOk" class="sub" style="text-align:center;margin-bottom:10px"></div>
   <button class="btn" id="go">يلا نبدأ ←</button></div>`;
+  L.querySelector('#oCode').onclick=()=>pasteCodeSheet(()=>{L.querySelector('#oFileOk').textContent=`✓ اتقرا: ${DB.obligations.length} التزام و ${DB.debts.length} دين`;if(DB.settings.name&&!L.querySelector('#oNm').value)L.querySelector('#oNm').value=DB.settings.name});
   L.querySelector('#oFile').onchange=e=>{const f=e.target.files[0];const r=new FileReader();r.onload=()=>{try{const d=JSON.parse(r.result);DB.obligations=d.obligations||DB.obligations;DB.debts=d.debts||DB.debts;if(d.budgets)DB.budgets=d.budgets;if(d.name&&!L.querySelector('#oNm').value)L.querySelector('#oNm').value=d.name;L.querySelector('#oFileOk').textContent=`✓ اتقرا: ${DB.obligations.length} التزام و ${DB.debts.length} دين`}catch(x){toast('الملف مش مفهوم')}};r.readAsText(f)};
   L.querySelector('#go').onclick=()=>{const s=DB.settings;s.name=L.querySelector('#oNm').value.trim();s.openingBalance=+digits(L.querySelector('#oBal').value)||0;s.openingDate=today();s.expectedPayday=L.querySelector('#oPay').value||null;s.setupDone=true;save();
     pinSetup(()=>{L.classList.remove('hidden');L.innerHTML=`<div style="text-align:center;max-width:380px"><div style="font-size:52px">🙂</div><h1>تفعّل Face ID؟</h1><div class="sub" style="margin:8px 0 20px">عشان تفتح التطبيق بوشك بدل الرقم السري</div><button class="btn" id="fy">أيوه فعّله</button><div style="height:10px"></div><button class="btn sec" id="fn">بعدين</button></div>`;
@@ -591,5 +602,5 @@ async function checkNotify(){const s=DB.settings;if(!s.notif||!('Notification' i
 /* ---------- تشغيل ---------- */
 if('serviceWorker' in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
 let hiddenAt=0;document.addEventListener('visibilitychange',()=>{if(document.hidden)hiddenAt=Date.now();else if(DB.settings.pinHash&&hiddenAt&&Date.now()-hiddenAt>60000){hiddenAt=0;lockScreen()}});
-function boot(){$('#app').classList.add('hidden');if(!DB.settings.setupDone)return onboarding();if(DB.settings.pinHash)return lockScreen();unlock()}
+async function boot(){await hashImport();$('#app').classList.add('hidden');if(!DB.settings.setupDone)return onboarding();if(DB.settings.pinHash)return lockScreen();unlock()}
 if(typeof module!=='undefined'){module.exports={parseLine,splitEntries,parseAmount,norm,setDB:d=>{DB=d},getDB:()=>DB,oblStatus,debtStatus,periods,periodStats,balance,advisor,allReminders,debtBalance,simulatePlan,debtPlan}}else boot();
