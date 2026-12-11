@@ -647,7 +647,7 @@ async function syncNow(quiet){if(!sbOn()||!AUTH||syncState.busy||!navigator.onLi
     syncState.last=Date.now();localStorage.setItem('hassala.lastSync',syncState.last);
     if(changed&&!$('#app').classList.contains('hidden')&&$('#sheet').classList.contains('hidden'))render();
     if(!quiet)toast('اتزامن ✓')}
-  catch(e){syncState.err=e.message;if(!quiet)toast('المزامنة وقعت: '+e.message)}finally{syncState.busy=false;const el=$('#syncDot');if(el)el.outerHTML=syncDot()}}
+  catch(e){syncState.err=/PGRST205|42P01|does not exist|HTTP 404/.test(e.message)?'جدول vault مش موجود في Supabase — اعمل خطوة SQL Editor ('+e.message.slice(0,60)+')':/42501|row-level|HTTP 401|HTTP 403|JWT/i.test(e.message)?'مشكلة صلاحيات: '+e.message:/Failed to fetch|NetworkError|Load failed/i.test(e.message)?'مفيش اتصال بـ Supabase ('+e.message+')':e.message;if(!quiet)toast('المزامنة وقعت: '+e.message)}finally{syncState.busy=false;const el=$('#syncDot');if(el)el.outerHTML=syncDot()}}
 function scheduleSync(){if(!sbOn()||!AUTH)return;clearTimeout(syncT);syncT=setTimeout(()=>syncNow(true),1500)}
 function syncDot(){if(!sbOn()||!AUTH)return'<span id="syncDot"></span>';const ok=!syncState.err;return`<span id="syncDot" class="tag ${ok?'paid':'late'}" style="margin-inline-start:6px">${ok?'☁️ متزامن':'☁️ مش متزامن'}</span>`}
 function syncCard(){if(!sbOn())return`<div class="card"><div class="sub">المزامنة بين الموبايل واللاب لسه بتتجهز.</div></div>`;
