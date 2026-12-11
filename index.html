@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="حصّالة">
+<meta name="theme-color" content="#0e1120">
+<title>حصّالة</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="lock" class="lock hidden"></div>
+<div id="app" class="hidden">
+  <main id="view"></main>
+  <nav class="tabbar">
+    <button data-tab="home" class="on"><span class="ti">🏠</span><span>الرئيسية</span></button>
+    <button data-tab="bills"><span class="ti">📅</span><span>الالتزامات</span></button>
+    <button data-tab="add" class="addbtn" aria-label="سجّل"><span>＋</span></button>
+    <button data-tab="debts"><span class="ti">💳</span><span>الديون</span></button>
+    <button data-tab="stats"><span class="ti">📊</span><span>التحليل</span></button>
+  </nav>
+</div>
+<div id="sheet" class="sheet hidden"><div class="sheet-bg"></div><div class="sheet-body" id="sheetBody"></div></div>
+<div id="toast" class="toast"></div>
+<script src="app.js"></script>
+</body>
+</html>
