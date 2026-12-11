@@ -47,7 +47,27 @@ const FREQ={monthly:'كل شهر',quarterly:'كل ٣ شهور تقريبًا',fl
 function blank(){return{v:1,settings:{name:'',pinHash:null,salt:uid()+uid(),webauthnId:null,openingBalance:0,openingDate:today(),expectedPayday:null,cycleDays:30,defaultMethod:'instapay',notif:false,lastNotif:null,lastBackup:null,setupDone:false},tx:[],obligations:[],debts:[],budgets:{}}}
 let DB=load();
 function load(){try{const d=JSON.parse(localStorage.getItem(KEY));if(d&&d.v)return Object.assign(blank(),d,{settings:Object.assign(blank().settings,d.settings)})}catch(e){}return blank()}
-function save(){localStorage.setItem(KEY,JSON.stringify(DB))}
+/* ---------- تتبع التعديلات (عشان المزامنة تدمج من غير ما يضيع حاجة) ---------- */
+const COLS=['tx','obligations','debts'];
+const LOCAL_KEYS=['pinHash','salt','webauthnId','notif','lastNotif','setupDone','lastBackup'];
+function sharedSettings(s){const o={...s};LOCAL_KEYS.forEach(k=>delete o[k]);delete o.u;return o}
+const stripU=x=>JSON.stringify(Object.assign({},x,{u:undefined}));
+function snapshot(){const m={};for(const c of COLS)for(const x of DB[c]||[])m[c+':'+x.id]=stripU(x);m.$settings=JSON.stringify(sharedSettings(DB.settings));m.$budgets=JSON.stringify(DB.budgets||{});return m}
+let SNAP=null;
+function stamp(){if(!SNAP){SNAP=snapshot();return}const now=Date.now();DB.del=DB.del||{};const seen=new Set();
+  for(const c of COLS)for(const x of DB[c]||[]){const k=c+':'+x.id;seen.add(k);if(SNAP[k]!==stripU(x))x.u=now}
+  for(const k of Object.keys(SNAP))if(k[0]!=='$'&&!seen.has(k))DB.del[k.slice(k.indexOf(':')+1)]=now;
+  if(SNAP.$settings!==JSON.stringify(sharedSettings(DB.settings)))DB.settings.u=now;
+  if(SNAP.$budgets!==JSON.stringify(DB.budgets||{}))DB.budgetsU=now;
+  SNAP=snapshot()}
+function save(){stamp();localStorage.setItem(KEY,JSON.stringify(DB));if(typeof scheduleSync==='function')scheduleSync()}
+function mergeDB(L,R){if(!R)return L;const out=Object.assign({},L);const del=Object.assign({},R.del||{});for(const[k,v]of Object.entries(L.del||{}))del[k]=Math.max(del[k]||0,v);
+  for(const c of COLS){const m=new Map();for(const x of R[c]||[])m.set(x.id,x);for(const x of L[c]||[]){const y=m.get(x.id);if(!y||(x.u||0)>=(y.u||0))m.set(x.id,x)}out[c]=[...m.values()].filter(x=>!(del[x.id]>=(x.u||0)))}
+  const cut=Date.now()-120*864e5;for(const k of Object.keys(del))if(del[k]<cut)delete del[k];out.del=del;
+  const ls=L.settings||{},rs=R.settings||{};const sh=(rs.u||0)>(ls.u||0)?sharedSettings(rs):sharedSettings(ls);const loc={};LOCAL_KEYS.forEach(k=>{if(k in ls)loc[k]=ls[k]});
+  out.settings=Object.assign(blank().settings,sh,loc,{u:Math.max(ls.u||0,rs.u||0)});
+  if((R.budgetsU||0)>(L.budgetsU||0)){out.budgets=R.budgets||{};out.budgetsU=R.budgetsU}
+  return out}
 
 /* ---------- تطبيع العربي ---------- */
 function digits(s){return String(s).replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[۰-۹]/g,d=>'۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/٫/g,'.').replace(/٬/g,',')}
@@ -196,8 +216,8 @@ function runAutoPay(){
   for(const o of DB.obligations){if(!o.autoPay)continue;const ym=monthOf(t);
     if(o.endMonth&&ym>o.endMonth)continue;const due=ym+'-'+pad2(Math.min(o.dueDay||1,daysInMonth(ym)));
     if(t<due||due<DB.settings.openingDate)continue;
-    if(DB.tx.some(x=>x.oblId===o.id&&(x.forMonth||monthOf(x.d))===ym))continue;
-    DB.tx.push({id:uid(),d:due,amt:+o.amount,kind:'expense',cat:o.cat,method:o.method,cardId:o.method==='credit'?(o.cardId||defaultCard()):undefined,oblId:o.id,forMonth:ym,note:o.name+' (اتسجل أوتوماتيك)',auto:true});changed=true}
+    if(DB.tx.some(x=>x.oblId===o.id&&(x.forMonth||monthOf(x.d))===ym)||(DB.del||{})['auto-'+o.id+'-'+ym])continue;
+    DB.tx.push({id:'auto-'+o.id+'-'+ym,d:due,amt:+o.amount,kind:'expense',cat:o.cat,method:o.method,cardId:o.method==='credit'?(o.cardId||defaultCard()):undefined,oblId:o.id,forMonth:ym,note:o.name+' (اتسجل أوتوماتيك)',auto:true});changed=true}
   if(changed)save();
 }
 function defaultCard(){const c=DB.debts.find(d=>d.type==='credit'&&d.owner==='me')||DB.debts.find(d=>d.type==='credit');return c?c.id:undefined}
@@ -254,7 +274,7 @@ function viewHome(){
   if(left!=null&&left<0)banner=`<div class="banner bad">⏳<div>المرتب متأخر <b>${-left} يوم</b>${runway!=null?` — فلوسك تكفي <b>${runway} يوم</b> بمعدل ${plain(daily)} ج في اليوم`:''}. <button class="btn ghost" data-act="payday">غيّر الميعاد المتوقع</button></div></div>`;
   const rem=allReminders();const recent=[...DB.tx].sort((a,b)=>b.d.localeCompare(a.d)||0).slice(0,6);
   const adv=advisor()[0];
-  return`<div class="top"><div><div class="sub">أهلًا${s.name?' يا '+esc(s.name):''} 👋</div><h1>حصّالة</h1></div><button class="iconbtn" data-go="settings">⚙️</button></div>
+  return`<div class="top"><div><div class="sub">أهلًا${s.name?' يا '+esc(s.name):''} 👋 ${syncDot()}</div><h1>حصّالة</h1></div><button class="iconbtn" data-go="settings">⚙️</button></div>
   ${banner}${!DB.debts.length&&!DB.obligations.length?vaultCard():''}
   <div class="hero g1"><div style="opacity:.85;font-weight:600">الفلوس المتاحة معاك</div><div class="big">${money(bal)}</div>
   <div class="row">${since!=null?`<span class="pill">${since} يوم من آخر مرتب</span>`:'<span class="pill">لسه مسجلتش مرتب</span>'}
@@ -388,6 +408,7 @@ function viewSettings(){const s=DB.settings;
   <div style="height:10px"></div><button class="btn sec" data-act="faceid">${s.webauthnId?'✓ Face ID شغال — أعد تفعيله':'فعّل Face ID'}</button></div>
   <h2>التنبيهات</h2><div class="card"><div class="sub" style="margin-bottom:10px">التنبيهات جوه التطبيق شغالة دايمًا. عشان يجيلك تنبيه والتطبيق مقفول: ضيف المواعيد لتقويم الآيفون (بينبهك قبلها بيوم وفي يومها).</div>
   <button class="btn sec" data-act="ics">📅 ضيف المواعيد للتقويم</button><div style="height:10px"></div><button class="btn sec" data-act="notif">${s.notif?'✓ إشعارات التطبيق شغالة':'🔔 فعّل إشعارات التطبيق'}</button></div>
+  <h2>☁️ المزامنة بين أجهزتك</h2>${syncCard()}
   <h2>نسخة احتياطية</h2><div class="card"><div class="sub" style="margin-bottom:10px">البيانات كلها على موبايلك بس. خد نسخة كل أسبوع واحفظها في Files أو iCloud.${s.lastBackup?' آخر نسخة: '+fmtD(s.lastBackup):''}</div>
   <button class="btn" data-act="export">⬇️ خد نسخة احتياطية</button><div style="height:10px"></div><button class="btn sec" data-act="code">📋 الصق كود البيانات</button><div style="height:10px"></div><label class="btn sec" style="display:block;text-align:center">⬆️ استرجع / استورد ملف<input type="file" id="impFile" accept=".json,application/json" hidden></label>
   <div style="height:10px"></div><button class="btn danger" data-act="wipe">امسح كل البيانات</button></div>`}
@@ -581,7 +602,7 @@ function keypad(el,title,sub,onDone,extraBtn){let v='';
 function lockScreen(){const L=$('#lock');L.classList.remove('hidden');$('#app').classList.add('hidden');
   const fb=keypad(L,'حصّالة','دخّل الرقم السري',async p=>{if(await hash(p)===DB.settings.pinHash){unlock();return true}return false},DB.settings.webauthnId?'🙂':'');
   const tryFace=async()=>{if(await faceUnlock())unlock()};if(DB.settings.webauthnId){fb.onclick=tryFace;setTimeout(tryFace,350)}}
-function unlock(){$('#lock').classList.add('hidden');$('#app').classList.remove('hidden');render();checkNotify()}
+function unlock(){$('#lock').classList.add('hidden');$('#app').classList.remove('hidden');render();checkNotify();syncNow(true)}
 function pinSetup(done){const L=$('#lock');L.classList.remove('hidden');let first=null;
   const step=()=>keypad(L,first?'أكّد الرقم السري':'اختار رقم سري','٦ أرقام',async p=>{if(!first){first=p;step();return true}if(p!==first){first=null;toast('مش زي بعض، جرب تاني');step();return true}
     DB.settings.pinHash=await hash(p);save();L.classList.add('hidden');done&&done();return true});step()}
@@ -593,7 +614,8 @@ function onboarding(){const L=$('#lock');L.classList.remove('hidden');
   <label class="f"><span>معاك كام فلوس دلوقتي (كل الحسابات + الكاش)؟</span><input id="oBal" inputmode="decimal" placeholder="مثلًا 3000"></label>
   <label class="f"><span>المرتب الجاي متوقع امتى؟ (لو عارف)</span><input id="oPay" type="date"></label>
   <button class="btn sec" id="oCode" style="margin-bottom:10px">📋 عندي كود بيانات (الديون والالتزامات)</button><label class="btn sec" style="display:block;text-align:center;margin-bottom:10px">📄 أو عندي ملف بيانات<input type="file" id="oFile" accept=".json,application/json" hidden></label><div id="oFileOk" class="sub" style="text-align:center;margin-bottom:10px"></div>
-  <button class="btn" id="go">يلا نبدأ ←</button></div>`;
+  <button class="btn" id="go">يلا نبدأ ←</button>${sbOn()?'<div style="height:10px"></div><button class="btn sec" id="other">📲 أنا مستخدم التطبيق على جهاز تاني</button>':''}</div>`;
+  const ot=L.querySelector('#other');if(ot)ot.onclick=()=>{DB.settings.setupDone=true;localStorage.setItem(KEY,JSON.stringify(DB));pinSetup(()=>{unlock();TAB='settings';render();toast('ادخل بحساب المزامنة تحت')})};
   L.querySelector('#oCode').onclick=()=>pasteCodeSheet(()=>{L.querySelector('#oFileOk').textContent=`✓ اتقرا: ${DB.obligations.length} التزام و ${DB.debts.length} دين`;if(DB.settings.name&&!L.querySelector('#oNm').value)L.querySelector('#oNm').value=DB.settings.name});
   L.querySelector('#oFile').onchange=e=>{const f=e.target.files[0];const r=new FileReader();r.onload=()=>{try{const d=JSON.parse(r.result);DB.obligations=d.obligations||DB.obligations;DB.debts=d.debts||DB.debts;if(d.budgets)DB.budgets=d.budgets;if(d.name&&!L.querySelector('#oNm').value)L.querySelector('#oNm').value=d.name;L.querySelector('#oFileOk').textContent=`✓ اتقرا: ${DB.obligations.length} التزام و ${DB.debts.length} دين`}catch(x){toast('الملف مش مفهوم')}};r.readAsText(f)};
   L.querySelector('#go').onclick=()=>{const s=DB.settings;s.name=L.querySelector('#oNm').value.trim();s.openingBalance=+digits(L.querySelector('#oBal').value)||0;s.openingDate=today();s.expectedPayday=L.querySelector('#oPay').value||null;s.setupDone=true;save();
@@ -605,8 +627,47 @@ async function checkNotify(){const s=DB.settings;if(!s.notif||!('Notification' i
   const r=allReminders().filter(x=>x.s.st!=='soon'||(x.s.days??9)<=1);if(!r.length)return;const body=r.slice(0,4).map(x=>x.who+': '+x.s.label).join('\n');
   try{const reg=await navigator.serviceWorker?.ready;if(reg)reg.showNotification('حصّالة — '+r.length+' حاجة محتاجة انتباهك',{body,icon:'icons/icon-192.png',tag:'daily'});else new Notification('حصّالة',{body})}catch(e){}s.lastNotif=today();save()}
 
+/* ---------- المزامنة (Supabase) ---------- */
+const SB_URL='';const SB_KEY='';
+const AKEY='hassala.auth';
+let AUTH=(()=>{try{return JSON.parse(localStorage.getItem(AKEY))}catch(e){return null}})();
+let syncState={busy:false,last:+localStorage.getItem('hassala.lastSync')||0,err:null};let syncT=null;
+const sbOn=()=>!!(SB_URL&&SB_KEY);
+function setAuth(a){AUTH=a;if(a)localStorage.setItem(AKEY,JSON.stringify(a));else localStorage.removeItem(AKEY)}
+function authFrom(j){return{access:j.access_token,refresh:j.refresh_token,exp:Date.now()+(j.expires_in||3600)*1000,uid:j.user&&j.user.id,email:j.user&&j.user.email}}
+async function sbAuth(path,body){const r=await fetch(SB_URL+'/auth/v1/'+path,{method:'POST',headers:{apikey:SB_KEY,'Content-Type':'application/json'},body:JSON.stringify(body)});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.msg||j.error_description||j.message||('HTTP '+r.status));return j}
+async function token(){if(!AUTH)throw new Error('auth');if(AUTH.exp-60000<Date.now()){try{setAuth(Object.assign(authFrom(await sbAuth('token?grant_type=refresh_token',{refresh_token:AUTH.refresh})),{}))}catch(e){if(/invalid|not found|revoked/i.test(e.message)){setAuth(null)}throw e}}return AUTH.access}
+async function sbRest(method,q,body){const t=await token();const r=await fetch(SB_URL+'/rest/v1/'+q,{method,headers:{apikey:SB_KEY,Authorization:'Bearer '+t,'Content-Type':'application/json',Prefer:'resolution=merge-duplicates,return=minimal'},body:body?JSON.stringify(body):undefined});if(!r.ok)throw new Error('HTTP '+r.status+' '+(await r.text()).slice(0,120));return method==='GET'?r.json():null}
+function remoteShape(d){const o=JSON.parse(JSON.stringify(d));o.settings=Object.assign(sharedSettings(o.settings),{u:d.settings.u||0});return o}
+async function syncNow(quiet){if(!sbOn()||!AUTH||syncState.busy||!navigator.onLine)return;syncState.busy=true;syncState.err=null;
+  try{const rows=await sbRest('GET','vault?select=data&user_id=eq.'+AUTH.uid);const R=rows[0]?rows[0].data:null;stamp();
+    const M=mergeDB(DB,R);const mr=JSON.stringify(remoteShape(M));
+    if(!R||mr!==JSON.stringify(R))await sbRest('POST','vault?on_conflict=user_id',{user_id:AUTH.uid,data:JSON.parse(mr),updated_at:new Date().toISOString()});
+    const changed=JSON.stringify(M)!==JSON.stringify(DB);DB=M;SNAP=snapshot();localStorage.setItem(KEY,JSON.stringify(DB));
+    syncState.last=Date.now();localStorage.setItem('hassala.lastSync',syncState.last);
+    if(changed&&!$('#app').classList.contains('hidden')&&$('#sheet').classList.contains('hidden'))render();
+    if(!quiet)toast('اتزامن ✓')}
+  catch(e){syncState.err=e.message;if(!quiet)toast('المزامنة وقعت: '+e.message)}finally{syncState.busy=false;const el=$('#syncDot');if(el)el.outerHTML=syncDot()}}
+function scheduleSync(){if(!sbOn()||!AUTH)return;clearTimeout(syncT);syncT=setTimeout(()=>syncNow(true),1500)}
+function syncDot(){if(!sbOn()||!AUTH)return'<span id="syncDot"></span>';const ok=!syncState.err;return`<span id="syncDot" class="tag ${ok?'paid':'late'}" style="margin-inline-start:6px">${ok?'☁️ متزامن':'☁️ مش متزامن'}</span>`}
+function syncCard(){if(!sbOn())return`<div class="card"><div class="sub">المزامنة بين الموبايل واللاب لسه بتتجهز.</div></div>`;
+  if(!AUTH)return`<div class="card"><div class="sub" style="margin-bottom:10px">ادخل بنفس الإيميل على الموبايل واللاب، وكل اللي تسجله هيظهر على الاتنين.</div>
+  <label class="f"><span>الإيميل</span><input id="aE" type="email" autocomplete="username" style="direction:ltr"></label><label class="f"><span>الباسورد</span><input id="aP" type="password" autocomplete="current-password" style="direction:ltr"></label>
+  <div class="grid2"><button class="btn" data-act="login">دخول</button><button class="btn sec" data-act="signup">حساب جديد</button></div></div>`;
+  const t=syncState.last?new Date(syncState.last):null;
+  return`<div class="card"><div class="kv"><span>الحساب</span><span style="direction:ltr">${esc(AUTH.email||'')}</span></div><div class="kv"><span>آخر مزامنة</span><span>${t?fmtD(iso(t))+' '+pad2(t.getHours())+':'+pad2(t.getMinutes()):'—'}</span></div>${syncState.err?`<div class="sub up">${esc(syncState.err)}</div>`:''}
+  <div class="grid2" style="margin-top:10px"><button class="btn" data-act="syncNow">☁️ زامن دلوقتي</button><button class="btn sec" data-act="logout">خروج</button></div></div>`}
+Object.assign(ACT,{
+  async login(){const e=$('#aE').value.trim(),p=$('#aP').value;if(!e||!p)return toast('اكتب الإيميل والباسورد');try{setAuth(authFrom(await sbAuth('token?grant_type=password',{email:e,password:p})));toast('دخلت ✓ بزامن...');await syncNow(true);toast('اتزامن ✓');render()}catch(x){toast(/confirm/i.test(x.message)?'افتح الإيميل ودوس على لينك التأكيد الأول':'الإيميل أو الباسورد غلط')}},
+  async signup(){const e=$('#aE').value.trim(),p=$('#aP').value;if(!e||p.length<8)return toast('الباسورد ٨ حروف على الأقل');try{const j=await sbAuth('signup',{email:e,password:p});if(j.access_token){setAuth(authFrom(j));await syncNow(true);toast('الحساب اتعمل واتزامن ✓');render()}else toast('ابعتلك إيميل تأكيد. دوس على اللينك وارجع دوس دخول')}catch(x){toast('معرفتش أعمل الحساب: '+x.message)}},
+  async syncNow(){await syncNow();render()},
+  logout(){setAuth(null);toast('خرجت. البيانات لسه على الجهاز ده');render()}
+});
+window.addEventListener('online',()=>syncNow(true));
+setInterval(()=>{if(!document.hidden)syncNow(true)},60000);
+
 /* ---------- تشغيل ---------- */
 if('serviceWorker' in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
-let hiddenAt=0;document.addEventListener('visibilitychange',()=>{if(document.hidden)hiddenAt=Date.now();else if(DB.settings.pinHash&&hiddenAt&&Date.now()-hiddenAt>60000){hiddenAt=0;lockScreen()}});
-async function boot(){await hashImport();$('#app').classList.add('hidden');if(!DB.settings.setupDone)return onboarding();if(DB.settings.pinHash)return lockScreen();unlock()}
-if(typeof module!=='undefined'){module.exports={parseLine,splitEntries,parseAmount,norm,setDB:d=>{DB=d},getDB:()=>DB,oblStatus,debtStatus,periods,periodStats,balance,advisor,allReminders,debtBalance,simulatePlan,debtPlan}}else boot();
+let hiddenAt=0;document.addEventListener('visibilitychange',()=>{if(document.hidden)hiddenAt=Date.now();else{if(DB.settings.pinHash&&hiddenAt&&Date.now()-hiddenAt>60000){hiddenAt=0;lockScreen()}else syncNow(true)}});
+async function boot(){SNAP=snapshot();await hashImport();$('#app').classList.add('hidden');if(!DB.settings.setupDone)return onboarding();if(DB.settings.pinHash)return lockScreen();unlock()}
+if(typeof module!=='undefined'){module.exports={mergeDB,stamp,snapshot,setSNAP:()=>{SNAP=snapshot()},parseLine,splitEntries,parseAmount,norm,setDB:d=>{DB=d},getDB:()=>DB,oblStatus,debtStatus,periods,periodStats,balance,advisor,allReminders,debtBalance,simulatePlan,debtPlan}}else boot();
