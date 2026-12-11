@@ -289,7 +289,7 @@ function viewDebts(){
   <div class="hero g6"><div style="opacity:.85;font-weight:600">إجمالي الديون</div><div class="big">${money(tot)}</div><div class="row"><span class="pill">اتسدد من الأصل ${money(Math.max(0,orig-tot))}</span><span class="pill">فوايد اتدفعت ${money(sum(DB.tx.filter(t=>t.payKind==='interest')))}</span></div></div>
   <div class="seg"><button data-seg="debts" class="${debtSeg==='debts'?'on':''}">الديون</button><button data-seg="plan" class="${debtSeg==='plan'?'on':''}">خطة السداد</button></div>
   ${debtSeg==='debts'?ds.map(d=>{const b=debtBalance(d);const p=d.principal?Math.min(100,(1-b/d.principal)*100):0;const s=debtStatus(d);const dl=deadlineInfo(d);
-    return`<div class="card" data-debt="${d.id}"><div class="row" style="align-items:flex-start"><div><h3>${esc(d.name)}</h3><div class="sub">${DEBT_TYPES[d.type]||''}${d.owner&&d.type==='credit'?' · '+OWNERS[d.owner]:''}${d.priority?' · '+esc(d.priority):''}</div></div><div style="text-align:left;flex:none"><div style="font-weight:800;font-size:18px">${money(b)}</div>${b<=0?'<span class="tag paid">خلص 🎉</span>':''}</div></div>
+    return`<div class="card" data-debt="${d.id}"><div class="row" style="align-items:flex-start"><div><h3>${esc(d.name)}</h3><div class="sub">${DEBT_TYPES[d.type]||''}${d.owner&&d.type==='credit'?' · '+OWNERS[d.owner]:''}${d.rate?' · فايدة ~'+d.rate+'% في الشهر':(d.interestDay?'':' · من غير فايدة')}</div></div><div style="text-align:left;flex:none"><div style="font-weight:800;font-size:18px">${money(b)}</div>${b<=0?'<span class="tag paid">خلص 🎉</span>':''}</div></div>
     <div class="bar"><i style="width:${p}%;background:var(--good)"></i></div>
     <div class="row" style="margin-top:8px;flex-wrap:wrap;gap:6px;justify-content:flex-start">${s&&b>0?`<span class="tag ${s.cls}" style="flex:none">${esc(s.label)}</span>`:''}${dl&&b>0?`<span class="tag ${dl.cls}" style="flex:none">${esc(dl.label)}</span>`:''}${d.onSalary&&b>0?'<span class="tag due" style="flex:none">يتسدد من أول مرتب</span>':''}</div>
     ${d.note?`<div class="sub" style="margin-top:6px">${esc(d.note)}</div>`:''}</div>`}).join('')||'<div class="empty">مفيش ديون متسجلة</div>'
@@ -298,8 +298,8 @@ function viewDebts(){
   <button class="btn sec" data-act="addDebt" style="margin-top:6px">＋ ضيف دين جديد</button>`;
 }
 function debtPlan(){
-  const ds=DB.debts.filter(d=>debtBalance(d)>0);const rank=d=>d.deadline?0:d.onSalary?1:d.type==='credit'?2:d.type==='overdraft'?3:d.type==='loan'?4:d.type==='installment'?5:6;
-  return ds.map(d=>({...d,why:d.deadline?'ميعاده '+fmtD(d.deadline):d.onSalary?'وعدت تسدده من أول مرتب':['credit','overdraft'].includes(d.type)?'فايدته عالية وشهرية':d.type==='loan'?'قرض بفايدة':'من غير فايدة — مفيش استعجال'})).sort((a,b)=>rank(a)-rank(b)||(a.deadline||'').localeCompare(b.deadline||'')||debtBalance(a)-debtBalance(b));
+  const ds=DB.debts.filter(d=>debtBalance(d)>0);const rank=d=>d.deadline?0:d.onSalary?1:d.interestDay?2-(+d.rate||0)/100:d.type==='installment'?5:6;
+  return ds.map(d=>({...d,why:d.deadline?'ميعاده '+fmtD(d.deadline):d.onSalary?'وعدت تسدده من أول مرتب':d.interestDay?('فايدة شهرية'+(d.rate?' حوالي '+d.rate+'%':'')+(d.interestEst?' (~'+plain(d.interestEst)+' ج في الشهر)':'')):'من غير فايدة — تتسدد لما تتجمع فلوس'})).sort((a,b)=>rank(a)-rank(b)||(a.deadline||'').localeCompare(b.deadline||'')||debtBalance(a)-debtBalance(b));
 }
 function simulatePlan(perSalary){
   const list=debtPlan().map(d=>({name:d.name,b:debtBalance(d)}));const out=[];let n=0;
