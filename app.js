@@ -628,7 +628,7 @@ async function checkNotify(){const s=DB.settings;if(!s.notif||!('Notification' i
   try{const reg=await navigator.serviceWorker?.ready;if(reg)reg.showNotification('حصّالة — '+r.length+' حاجة محتاجة انتباهك',{body,icon:'icons/icon-192.png',tag:'daily'});else new Notification('حصّالة',{body})}catch(e){}s.lastNotif=today();save()}
 
 /* ---------- المزامنة (Supabase) ---------- */
-const SB_URL='';const SB_KEY='';
+const SB_URL='https://skekxosdslehvdbswnqr.supabase.co';const SB_KEY='sb_publishable_fhIJGDm3NbDZ86iRYvXqLQ_z8cY1Q-k';
 const AKEY='hassala.auth';
 let AUTH=(()=>{try{return JSON.parse(localStorage.getItem(AKEY))}catch(e){return null}})();
 let syncState={busy:false,last:+localStorage.getItem('hassala.lastSync')||0,err:null};let syncT=null;
