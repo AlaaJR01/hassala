@@ -299,6 +299,7 @@ function viewBills(){
   ${groups.map(([t,f])=>{const l=DB.obligations.filter(f);if(!l.length)return'';return`<h2>${t}</h2><div class="card list">${l.map(o=>{const s=oblStatus(o);return`<div class="it" data-obl="${o.id}"><div class="ic" style="background:${CATS[o.cat]?.c||'#555'}30">${CATS[o.cat]?.e||'📅'}</div><div class="mid"><div class="t">${esc(o.name)}${o.review?' 🔍':''}</div><div class="s">${o.variable?'حوالي ':''}${money(o.amount)} · ${o.freq==='monthly'?'يوم '+(o.dueDay||1)+(o.graceDay&&o.graceDay!==o.dueDay?'–'+o.graceDay:''):FREQ[o.freq]} · ${METHODS[o.method]||''}${o.endMonth?' · آخره '+fmtM(o.endMonth):''}</div></div><span class="tag ${s.cls}">${esc(s.label)}</span></div>`}).join('')}</div>`}).join('')}
   ${intr.length?`<h2>فوايد الديون الشهرية</h2><div class="card list">${intr.map(d=>{const s=debtStatus(d);return`<div class="it" data-debt="${d.id}"><div class="ic" style="background:#ffffff10">💳</div><div class="mid"><div class="t">فايدة ${esc(d.name)}</div><div class="s">${d.interestEst?'حوالي '+money(d.interestEst)+' · ':''}يوم ${d.interestDay}</div></div><span class="tag ${s.cls}">${esc(s.label)}</span></div>`}).join('')}</div>`:''}
   ${DB.obligations.length?'':'<div class="card empty">مفيش التزامات لسه<br><button class="btn small" data-act="code" style="margin-top:10px">📋 الصق كود البيانات</button></div>'}
+  ${preItems().length?`<button class="btn" data-act="prePaid" style="margin:4px 0 10px;background:var(--g3)">✓ دفعت التزامات ${fmtM(monthOf(today()))} قبل ما أبدأ التطبيق</button>`:''}
   <button class="btn sec" data-act="addObl" style="margin-top:8px">＋ ضيف التزام جديد</button>
   <button class="btn sec" data-act="ics" style="margin-top:10px">📅 ضيف المواعيد لتقويم الآيفون (تنبيهات)</button>`;
 }
@@ -434,6 +435,7 @@ const ACT={
   async faceid(){try{await registerFaceId();toast('Face ID اتفعّل ✓');render()}catch(e){toast('معرفتش أفعّل Face ID: '+(e.message||e))}},
   async notif(){if(!('Notification' in window)){toast('لازم تفتح التطبيق من الشاشة الرئيسية الأول');return}const p=await Notification.requestPermission();DB.settings.notif=p==='granted';save();toast(p==='granted'?'الإشعارات اتفعلت ✓':'الإشعارات اترفضت');render()},
   code(){pasteCodeSheet()},
+  prePaid(){preSheet()},
   async vault(btn){const c=$('#vCode').value;if(digits(c).replace(/\D/g,'').length!==8)return toast('الرقم ٨ أرقام');btn.textContent='...';try{await vaultImport(c);toast(`✓ اتحمّل ${DB.obligations.length} التزام و ${DB.debts.length} دين`);render()}catch(e){btn.textContent='حمّل';toast('الرقم مش مظبوط، جرب تاني')}},
   ics(){downloadICS()},export(){exportData()},
   wipe(){openSheet(`<h2>متأكد؟</h2><p class="sub">ده هيمسح كل حاجة من الموبايل. خد نسخة احتياطية الأول.</p><input id="cf" placeholder="اكتب: امسح"><div style="height:12px"></div><button class="btn danger" id="ok">امسح</button>`,b=>b.querySelector('#ok').onclick=()=>{if(norm(b.querySelector('#cf').value)!=='امسح')return toast('اكتب كلمة امسح');localStorage.removeItem(KEY);location.reload()})},
@@ -493,6 +495,20 @@ function showPreview(box,entries,focus){
 }
 function editTx(id){const t=DB.tx.find(x=>x.id===id);if(!t)return;const e=JSON.parse(JSON.stringify(t));
   openSheet(`<h2 style="margin-top:0">تعديل العملية</h2><div id="prev"></div><button class="btn danger" id="del" style="margin-top:10px">امسح العملية</button>`,b=>{showPreview(b.querySelector('#prev'),[e]);b.querySelector('#del').onclick=()=>{DB.tx=DB.tx.filter(x=>x.id!==id);save();closeSheet();toast('اتمسحت');render()}})}
+
+function preItems(){const ym=monthOf(today());const L=[];
+  for(const o of DB.obligations){if(o.freq!=='monthly'||(o.endMonth&&ym>o.endMonth))continue;const st=oblStatus(o).st;const due=ym+'-'+pad2(Math.min(o.dueDay||1,daysInMonth(ym)));
+    if(st==='pre'||(o.autoPay&&due<DB.settings.openingDate&&!DB.tx.some(t=>t.oblId===o.id&&(t.forMonth||monthOf(t.d))===ym)))L.push({k:'o',x:o,due,amt:o.amount,name:o.name})}
+  for(const d of DB.debts){const s=debtStatus(d);if(s&&s.st==='pre')L.push({k:'d',x:d,due:ym+'-'+pad2(Math.min(d.interestDay,daysInMonth(ym))),amt:d.interestEst||'',name:'فايدة '+d.name})}
+  return L}
+function preSheet(){const L=preItems();const before=addDays(DB.settings.openingDate,-1);
+  openSheet(`<h2 style="margin-top:0">التزامات ${fmtM(monthOf(today()))} اللي دفعتها قبل ما تبدأ</h2><div class="sub" style="margin-bottom:12px">هتتعلّم "اتسدد ✓" ومش هتتخصم من الفلوس اللي معاك دلوقتي. صحّح أي مبلغ كان مختلف، وشيل العلامة من اللي مدفعتهوش.</div>
+  ${L.map((it,i)=>`<div class="row" style="margin-bottom:8px"><input type="checkbox" data-pi="${i}" checked style="flex:none;width:22px;height:22px"><span style="flex:2;font-weight:700">${esc(it.name)}</span><input data-pa="${i}" inputmode="decimal" value="${it.amt}" placeholder="المبلغ" style="flex:1"></div>`).join('')}
+  <div style="height:8px"></div><button class="btn" id="ok">سجّلهم إنهم اتدفعوا ✓</button>`,b=>b.querySelector('#ok').onclick=()=>{let n=0;
+    L.forEach((it,i)=>{if(!b.querySelector(`[data-pi="${i}"]`).checked)return;const amt=+digits(b.querySelector(`[data-pa="${i}"]`).value)||0;if(!amt)return;const d=it.due<DB.settings.openingDate?it.due:before;const ym=monthOf(today());
+      if(it.k==='o')DB.tx.push({id:it.x.autoPay?'auto-'+it.x.id+'-'+ym:uid(),d,amt,kind:'expense',cat:it.x.cat,method:it.x.method,oblId:it.x.id,forMonth:ym,note:it.x.name+' (قبل بداية التطبيق)',pre:true});
+      else{DB.tx.push({id:uid(),d,amt,kind:'debtpay',cat:'debt',debtId:it.x.id,payKind:'interest',method:it.x.method||'instapay',forMonth:ym,note:'فايدة '+it.x.name+' (قبل بداية التطبيق)',pre:true});it.x.interestEst=amt}n++});
+    save();closeSheet();toast(`✓ اتسجل ${n} التزام إنهم اتدفعوا`);render()})}
 
 /* ---------- الالتزامات: إضافة وتعديل ---------- */
 function oblSheet(id){const o=DB.obligations.find(x=>x.id===id);if(!o)return;const s=oblStatus(o);const pays=DB.tx.filter(t=>t.oblId===id).sort((a,b)=>b.d.localeCompare(a.d)).slice(0,6);
