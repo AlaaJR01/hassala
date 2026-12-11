@@ -255,7 +255,7 @@ function viewHome(){
   const rem=allReminders();const recent=[...DB.tx].sort((a,b)=>b.d.localeCompare(a.d)||0).slice(0,6);
   const adv=advisor()[0];
   return`<div class="top"><div><div class="sub">أهلًا${s.name?' يا '+esc(s.name):''} 👋</div><h1>حصّالة</h1></div><button class="iconbtn" data-go="settings">⚙️</button></div>
-  ${banner}
+  ${banner}${!DB.debts.length&&!DB.obligations.length?vaultCard():''}
   <div class="hero g1"><div style="opacity:.85;font-weight:600">الفلوس المتاحة معاك</div><div class="big">${money(bal)}</div>
   <div class="row">${since!=null?`<span class="pill">${since} يوم من آخر مرتب</span>`:'<span class="pill">لسه مسجلتش مرتب</span>'}
   ${left!=null&&left>=0?`<span class="pill">المرتب بعد ${left} يوم</span>`:''}${runway!=null?`<span class="pill">تكفي ~${runway} يوم</span>`:''}</div></div>
@@ -413,6 +413,7 @@ const ACT={
   async faceid(){try{await registerFaceId();toast('Face ID اتفعّل ✓');render()}catch(e){toast('معرفتش أفعّل Face ID: '+(e.message||e))}},
   async notif(){if(!('Notification' in window)){toast('لازم تفتح التطبيق من الشاشة الرئيسية الأول');return}const p=await Notification.requestPermission();DB.settings.notif=p==='granted';save();toast(p==='granted'?'الإشعارات اتفعلت ✓':'الإشعارات اترفضت');render()},
   code(){pasteCodeSheet()},
+  async vault(btn){const c=$('#vCode').value;if(digits(c).replace(/\D/g,'').length!==8)return toast('الرقم ٨ أرقام');btn.textContent='...';try{await vaultImport(c);toast(`✓ اتحمّل ${DB.obligations.length} التزام و ${DB.debts.length} دين`);render()}catch(e){btn.textContent='حمّل';toast('الرقم مش مظبوط، جرب تاني')}},
   ics(){downloadICS()},export(){exportData()},
   wipe(){openSheet(`<h2>متأكد؟</h2><p class="sub">ده هيمسح كل حاجة من الموبايل. خد نسخة احتياطية الأول.</p><input id="cf" placeholder="اكتب: امسح"><div style="height:12px"></div><button class="btn danger" id="ok">امسح</button>`,b=>b.querySelector('#ok').onclick=()=>{if(norm(b.querySelector('#cf').value)!=='امسح')return toast('اكتب كلمة امسح');localStorage.removeItem(KEY);location.reload()})},
   saveBud(){document.querySelectorAll('[data-bud]').forEach(i=>{const v=+digits(i.value)||0;if(v)DB.budgets[i.dataset.bud]=v;else delete DB.budgets[i.dataset.bud]});save();toast('الميزانية اتحفظت ✓');render()},
@@ -554,6 +555,11 @@ async function decodeCode(code){code=String(code).trim().replace(/\s+/g,'');cons
 function pasteCodeSheet(after){openSheet(`<h2 style="margin-top:0">📋 الصق كود البيانات</h2><div class="sub" style="margin-bottom:10px">انسخ الكود اللي بيبدأ بـ HSL1 من الشات والصقه هنا.</div><textarea id="code" placeholder="HSL1:..." style="direction:ltr;font-size:12px"></textarea><div style="height:10px"></div><button class="btn sec" id="pst">الصق من الكليبورد</button><div style="height:10px"></div><button class="btn" id="ok">استورد</button>`,b=>{
   b.querySelector('#pst').onclick=async()=>{try{b.querySelector('#code').value=await navigator.clipboard.readText()}catch(e){toast('دوس جوه المربع واختار Paste')}};
   b.querySelector('#ok').onclick=async()=>{try{const d=await decodeCode(b.querySelector('#code').value);if(!applyImport(d))throw 0;save();closeSheet();toast(`✓ اتحمّل ${DB.obligations.length} التزام و ${DB.debts.length} دين`);after?after():render()}catch(e){toast('الكود ده مش مظبوط، اتأكد إنك نسخته كله')}}})}
+async function vaultImport(code){code=digits(code).replace(/\D/g,'');const v=await (await fetch('data/vault.json',{cache:'no-store'})).json();const ub=x=>Uint8Array.from(atob(x),c=>c.charCodeAt(0));
+  const base=await crypto.subtle.importKey('raw',new TextEncoder().encode(code),'PBKDF2',false,['deriveKey']);
+  const key=await crypto.subtle.deriveKey({name:'PBKDF2',salt:ub(v.salt),iterations:v.it,hash:'SHA-256'},base,{name:'AES-GCM',length:256},false,['decrypt']);
+  const pt=await crypto.subtle.decrypt({name:'AES-GCM',iv:ub(v.iv)},key,ub(v.ct));const d=JSON.parse(new TextDecoder().decode(pt));if(!applyImport(d))throw 0;save();return d}
+function vaultCard(){return`<div class="hero g5"><div style="font-weight:800;font-size:18px">📥 حمّل الديون والالتزامات بتاعتك</div><div style="opacity:.9;margin:4px 0 12px">اكتب رقم التفعيل (٨ أرقام) اللي في الشات</div><div class="row" style="position:relative;z-index:1"><input id="vCode" inputmode="numeric" maxlength="8" placeholder="••••••••" style="background:#fff;color:#111;font-weight:800;font-size:20px;letter-spacing:4px;text-align:center;direction:ltr"><button class="btn" data-act="vault" style="flex:none;width:auto;background:#111">حمّل</button></div></div>`}
 async function hashImport(){const h=decodeURIComponent(location.hash||'');if(!h.includes('HSL1'))return;try{const d=await decodeCode(h);if(applyImport(d)){save();history.replaceState(null,'',location.pathname);setTimeout(()=>toast(`✓ اتحمّل ${DB.obligations.length} التزام و ${DB.debts.length} دين`),600)}}catch(e){}}
 function importFile(f){if(!f)return;const r=new FileReader();r.onload=()=>{try{const d=JSON.parse(r.result);
   if(!applyImport(d))throw 0;save();toast('اتستورد ✓');render()}catch(e){toast('الملف ده مش مفهوم')}};r.readAsText(f)}
