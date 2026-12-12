@@ -518,7 +518,7 @@ function preSheet(){const L=preItems();const before=addDays(DB.settings.openingD
 
 /* ---------- الـ Wish List ---------- */
 const PRIO={need:{n:'ضروري',c:'late',r:0},soon:{n:'محتاجه قريب',c:'due',r:1},want:{n:'نفسي فيه',c:'soon',r:2}};
-const WFOR={me:'ليا',home:'للبيت',wife:'لمراتي'};let wishFilter='all';
+const WFOR={me:'ليا',home:'للبيت',wife:'لمراتي',yahya:'ليحيى'};let wishFilter='all';
 const wishSort=(a,b)=>PRIO[a.prio].r-PRIO[b.prio].r||(a.when||'9999').localeCompare(b.when||'9999');
 function wishRow(w){return`<div class="it" data-wish="${w.id}"><div class="ic" style="background:#9887ef30">${w.status==='bought'?'✅':'🎁'}</div><div class="mid"><div class="t">${esc(w.name)}</div><div class="s">${WFOR[w.for]||''}${w.when?' · '+fmtM(w.when):''}${+w.saved?' · متحوّش '+money(w.saved):''}</div></div>${w.status==='bought'?`<span class="tag paid">اتشرى</span>`:`<span class="tag ${PRIO[w.prio].c}">${PRIO[w.prio].n}</span>`}</div>`}
 function wishVerdict(w){
@@ -533,7 +533,7 @@ function wishVerdict(w){
   return{k:'good',e:'👍',t:`وضعك يستحمل لو الفلوس جاية من التحويش أو الدخل الإضافي، مش من فلوس الشهر. حوّش له الأول وبعدين اشتري.`}}
 function viewWish(){const fl=w=>wishFilter==='all'||w.for===wishFilter;const open=(DB.wishes||[]).filter(w=>w.status!=='bought'&&fl(w)).sort(wishSort);const done=(DB.wishes||[]).filter(w=>w.status==='bought'&&fl(w));
   return`<div class="top"><div><h1>الـ Wish List 🎁</h1><div class="sub">${open.length} حاجة نفسك فيها${reserved()?' · متحوّش '+money(reserved()):''}</div></div><button class="iconbtn" data-act="addWish">＋</button></div>
-  <div class="chips">${[['all','الكل'],...Object.entries(WFOR).map(([k,v])=>[k,v.replace(/^ل(ل)?/,'$1'==='ل'?'':'').trim()])].map(([k,v])=>`<button class="chip ${wishFilter===k?'on':''}" data-wf="${k}">${k==='all'?'الكل':{me:'🙋 أنا',home:'🏠 البيت',wife:'💐 مراتي'}[k]} <b class="num">${(DB.wishes||[]).filter(w=>w.status!=='bought'&&(k==='all'||w.for===k)).length}</b></button>`).join('')}</div>
+  <div class="chips">${[['all','الكل'],...Object.entries(WFOR).map(([k,v])=>[k,v.replace(/^ل(ل)?/,'$1'==='ل'?'':'').trim()])].map(([k,v])=>`<button class="chip ${wishFilter===k?'on':''}" data-wf="${k}">${k==='all'?'الكل':{me:'🙋 أنا',home:'🏠 البيت',wife:'💐 مراتي',yahya:'🧸 يحيى'}[k]} <b class="num">${(DB.wishes||[]).filter(w=>w.status!=='bought'&&(k==='all'||w.for===k)).length}</b></button>`).join('')}</div>
   ${['need','soon','want'].map(p=>{const l=open.filter(w=>w.prio===p);return l.length?`<h2>${PRIO[p].n}</h2><div class="card list">${l.map(wishRow).join('')}</div>`:''}).join('')||'<div class="card empty">لسه مفيش حاجات. دوس ＋ وضيف أول حاجة نفسك فيها.</div>'}
   <button class="btn sec" data-act="addWish" style="margin-top:6px">＋ ضيف حاجة</button>
   ${done.length?`<h2>اتشرت ✅</h2><div class="card list">${done.map(wishRow).join('')}</div>`:''}`}
