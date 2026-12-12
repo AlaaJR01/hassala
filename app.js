@@ -44,11 +44,11 @@ const OWNERS={me:'أنا',wife:'مراتي'};
 const FREQ={monthly:'كل شهر',quarterly:'كل ٣ شهور تقريبًا',flex:'مش بميعاد ثابت'};
 
 /* ---------- البيانات ---------- */
-function blank(){return{v:1,settings:{name:'',pinHash:null,salt:uid()+uid(),webauthnId:null,openingBalance:0,openingDate:today(),expectedPayday:null,cycleDays:30,defaultMethod:'instapay',notif:false,lastNotif:null,lastBackup:null,setupDone:false},tx:[],obligations:[],debts:[],budgets:{}}}
+function blank(){return{v:1,settings:{name:'',pinHash:null,salt:uid()+uid(),webauthnId:null,openingBalance:0,openingDate:today(),expectedPayday:null,cycleDays:30,defaultMethod:'instapay',notif:false,lastNotif:null,lastBackup:null,setupDone:false},tx:[],obligations:[],debts:[],wishes:[],budgets:{}}}
 let DB=load();
 function load(){try{const d=JSON.parse(localStorage.getItem(KEY));if(d&&d.v)return Object.assign(blank(),d,{settings:Object.assign(blank().settings,d.settings)})}catch(e){}return blank()}
 /* ---------- تتبع التعديلات (عشان المزامنة تدمج من غير ما يضيع حاجة) ---------- */
-const COLS=['tx','obligations','debts'];
+const COLS=['tx','obligations','debts','wishes'];
 const LOCAL_KEYS=['pinHash','salt','webauthnId','notif','lastNotif','setupDone','lastBackup'];
 function sharedSettings(s){const o={...s};LOCAL_KEYS.forEach(k=>delete o[k]);delete o.u;return o}
 const stripU=x=>JSON.stringify(Object.assign({},x,{u:undefined}));
@@ -133,6 +133,7 @@ const sum=(a,f=x=>x.amt)=>a.reduce((s,x)=>s+(+f(x)||0),0);
 function cashOut(t){return t.kind!=='income'&&t.method!=='credit'}
 function balance(){const s=DB.settings;let b=+s.openingBalance||0;for(const t of DB.tx){if(t.d<s.openingDate)continue;if(t.kind==='income')b+=t.amt;else if(cashOut(t))b-=t.amt}return b}
 function debtBalance(d){let b=+d.principal||0;for(const t of DB.tx){if(t.d<(d.startDate||'0000'))continue;if(t.kind==='debtpay'&&t.debtId===d.id&&t.payKind==='principal')b-=t.amt;if(t.kind==='expense'&&t.method==='credit'&&t.cardId===d.id)b+=t.amt}return Math.max(0,b)}
+function reserved(){return sum((DB.wishes||[]).filter(w=>w.status!=='bought'),w=>+w.saved||0)}
 function salaries(){return DB.tx.filter(t=>t.kind==='income'&&t.inc==='salary').sort((a,b)=>a.d.localeCompare(b.d))}
 function periods(){
   const sal=salaries();const out=[];
@@ -225,7 +226,7 @@ function defaultCard(){const c=DB.debts.find(d=>d.type==='credit'&&d.owner==='me
 /* ---------- المستشار ---------- */
 function advisor(){
   const A=[];const ps=periods();const cur=ps[ps.length-1];const st=periodStats(cur);const prev=ps.length>1?periodStats(ps[ps.length-2]):null;
-  const bal=balance();const daily=avgDaily()||0;const pay=expectedPayday();const nm=DB.settings.name||'يا صاحبي';
+  const bal=balance()-reserved();const daily=avgDaily()||0;const pay=expectedPayday();const nm=DB.settings.name||'يا صاحبي';
   const late=allReminders().filter(r=>r.s.st==='late');
   if(late.length)A.push({k:'bad',e:'🚨',t:`<b>${esc(late[0].who)}</b> ${esc(late[0].s.label)}. ده يتدفع الأول قبل أي مصروف تاني، الغرامات والفوايد مش بتستنى حد.`+(late.length>1?` وعندك كمان ${late.length-1} حاجة متأخرة.`:'')});
   if(pay){const left=diffDays(pay,today());const runway=daily>0?Math.floor(Math.max(bal,0)/daily):null;
@@ -261,13 +262,13 @@ function closeSheet(){$('#sheet').classList.add('hidden');$('#sheetBody').innerH
 document.addEventListener('click',e=>{if(e.target.classList.contains('sheet-bg'))closeSheet()});
 document.querySelectorAll('.tabbar button').forEach(b=>b.onclick=()=>{if(b.dataset.tab==='add')return openAdd();TAB=b.dataset.tab;render()});
 function render(){runAutoPay();document.querySelectorAll('.tabbar button').forEach(b=>b.classList.toggle('on',b.dataset.tab===TAB));
-  const v=$('#view');v.innerHTML=({home:viewHome,bills:viewBills,debts:viewDebts,stats:viewStats,tx:viewTx,settings:viewSettings}[TAB])();window.scrollTo(0,0);bindView(v)}
+  const v=$('#view');v.innerHTML=({home:viewHome,bills:viewBills,debts:viewDebts,stats:viewStats,tx:viewTx,settings:viewSettings,wish:viewWish}[TAB])();window.scrollTo(0,0);bindView(v)}
 function txIcon(t){if(t.kind==='income')return{e:t.inc==='salary'?'💵':'✨',c:'#2fbf71'};return{e:CATS[t.cat]?.e||'📦',c:CATS[t.cat]?.c||'#6f7596'}}
 function txTitle(t){if(t.kind==='debtpay'){const d=DB.debts.find(x=>x.id===t.debtId);return(t.payKind==='interest'?'فايدة ':'سداد ')+(d?d.name:'دين')}if(t.oblId){const o=DB.obligations.find(x=>x.id===t.oblId);if(o)return o.name}if(t.kind==='income')return t.inc==='salary'?'المرتب':(t.inc==='loan'?'فلوس سلفة':'دخل إضافي');return CATS[t.cat]?.n||'مصروف'}
 function txRow(t){const i=txIcon(t);return`<div class="it" data-tx="${t.id}"><div class="ic" style="background:${i.c}26">${i.e}</div><div class="mid"><div class="t">${esc(txTitle(t))}</div><div class="s">${fmtD(t.d)} · ${METHODS[t.method]||''}${t.note&&t.note!==txTitle(t)?' · '+esc(t.note):''}</div></div><div class="amt ${t.kind==='income'?'down':''}">${t.kind==='income'?'+':''}${money(t.amt)}</div></div>`}
 
 function viewHome(){
-  const s=DB.settings;const bal=balance();const ps=periods();const cur=ps[ps.length-1];const st=periodStats(cur);
+  const s=DB.settings;const bal=balance()-reserved();const ps=periods();const cur=ps[ps.length-1];const st=periodStats(cur);
   const pay=expectedPayday();const daily=avgDaily()||0;const runway=daily>0?Math.floor(Math.max(bal,0)/daily):null;
   const since=cur.salary?diffDays(today(),cur.salary.d):null;const left=pay?diffDays(pay,today()):null;
   let banner='';
@@ -276,7 +277,7 @@ function viewHome(){
   const adv=advisor()[0];
   return`<div class="top"><div><div class="sub">أهلًا${s.name?' يا '+esc(s.name):''} 👋 ${syncDot()}</div><h1>حصّالة</h1></div><button class="iconbtn" data-go="settings">⚙️</button></div>
   ${banner}${!DB.debts.length&&!DB.obligations.length?vaultCard():''}
-  <div class="hero g1"><div style="opacity:.85;font-weight:600">الفلوس المتاحة معاك</div><div class="big">${money(bal)}</div>
+  <div class="hero g1"><div style="opacity:.85;font-weight:600">الفلوس المتاحة معاك</div><div class="big">${money(bal)}</div>${reserved()?`<div style="opacity:.85;font-size:13px;position:relative;z-index:1">+ ${money(reserved())} متحوّشين للـ Wish List</div>`:''}
   <div class="row">${since!=null?`<span class="pill">${since} يوم من آخر مرتب</span>`:'<span class="pill">لسه مسجلتش مرتب</span>'}
   ${left!=null&&left>=0?`<span class="pill">المرتب بعد ${left} يوم</span>`:''}${runway!=null?`<span class="pill">تكفي ~${runway} يوم</span>`:''}</div></div>
   <div class="grid2"><div class="mini g2"><div class="l">صرفت من آخر مرتب</div><div class="v">${money(st.spent)}</div></div>
@@ -284,6 +285,8 @@ function viewHome(){
   ${adv?`<div class="advice ${adv.k}"><div class="e">${adv.e}</div><div>${adv.t}<div><button class="btn ghost" data-go="stats">المستشار ←</button></div></div></div>`:''}
   <h2>محتاج انتباهك <button class="btn ghost" data-go="bills">كل الالتزامات</button></h2>
   <div class="card list">${rem.length?rem.slice(0,5).map(r=>`<div class="it" data-pay="${r.type}:${r.id}"><div class="ic" style="background:#ffffff10">${r.e}</div><div class="mid"><div class="t">${esc(r.who)}</div><div class="s">${r.amt?money(r.amt):''}</div></div><span class="tag ${r.s.cls}">${esc(r.s.label)}</span></div>`).join(''):'<div class="empty">مفيش حاجة متأخرة أو قريبة 👌</div>'}</div>
+  <h2>🎁 نفسي أشتري <button class="btn ghost" data-go="wish">الـ Wish List</button></h2>
+  <div class="card list">${(DB.wishes||[]).filter(w=>w.status!=='bought').sort(wishSort).slice(0,3).map(wishRow).join('')||'<div class="empty">ضيف الحاجات اللي نفسك تشتريها<br><button class="btn small" data-act="addWish" style="margin-top:10px">＋ ضيف حاجة</button></div>'}</div>
   <h2>آخر العمليات <button class="btn ghost" data-go="tx">الكل</button></h2>
   <div class="card list">${recent.length?recent.map(txRow).join(''):'<div class="empty">لسه مسجلتش حاجة. دوس ＋ تحت.</div>'}</div>`;
 }
@@ -421,6 +424,8 @@ function bindView(v){
   v.querySelectorAll('[data-seg]').forEach(b=>b.onclick=()=>{debtSeg=b.dataset.seg;render()});
   v.querySelectorAll('[data-tx]').forEach(b=>b.onclick=()=>editTx(b.dataset.tx));
   v.querySelectorAll('[data-obl]').forEach(b=>b.onclick=()=>oblSheet(b.dataset.obl));
+  v.querySelectorAll('[data-wf]').forEach(b=>b.onclick=()=>{wishFilter=b.dataset.wf;render()});
+  v.querySelectorAll('[data-wish]').forEach(b=>b.onclick=()=>wishSheet(b.dataset.wish));
   v.querySelectorAll('[data-debt]').forEach(b=>b.onclick=()=>debtSheet(b.dataset.debt));
   v.querySelectorAll('[data-pay]').forEach(b=>b.onclick=()=>{const[t,id]=b.dataset.pay.split(':');t==='obl'?oblSheet(id):debtSheet(id)});
   v.querySelectorAll('[data-act]').forEach(b=>b.onclick=()=>ACT[b.dataset.act](b));
@@ -436,6 +441,7 @@ const ACT={
   async notif(){if(!('Notification' in window)){toast('لازم تفتح التطبيق من الشاشة الرئيسية الأول');return}const p=await Notification.requestPermission();DB.settings.notif=p==='granted';save();toast(p==='granted'?'الإشعارات اتفعلت ✓':'الإشعارات اترفضت');render()},
   code(){pasteCodeSheet()},
   prePaid(){preSheet()},
+  addWish(){wishForm()},
   async vault(btn){const c=$('#vCode').value;if(digits(c).replace(/\D/g,'').length!==8)return toast('الرقم ٨ أرقام');btn.textContent='...';try{await vaultImport(c);toast(`✓ اتحمّل ${DB.obligations.length} التزام و ${DB.debts.length} دين`);render()}catch(e){btn.textContent='حمّل';toast('الرقم مش مظبوط، جرب تاني')}},
   ics(){downloadICS()},export(){exportData()},
   wipe(){openSheet(`<h2>متأكد؟</h2><p class="sub">ده هيمسح كل حاجة من الموبايل. خد نسخة احتياطية الأول.</p><input id="cf" placeholder="اكتب: امسح"><div style="height:12px"></div><button class="btn danger" id="ok">امسح</button>`,b=>b.querySelector('#ok').onclick=()=>{if(norm(b.querySelector('#cf').value)!=='امسح')return toast('اكتب كلمة امسح');localStorage.removeItem(KEY);location.reload()})},
@@ -509,6 +515,56 @@ function preSheet(){const L=preItems();const before=addDays(DB.settings.openingD
       if(it.k==='o')DB.tx.push({id:it.x.autoPay?'auto-'+it.x.id+'-'+ym:uid(),d,amt,kind:'expense',cat:it.x.cat,method:it.x.method,oblId:it.x.id,forMonth:ym,note:it.x.name+' (قبل بداية التطبيق)',pre:true});
       else{DB.tx.push({id:uid(),d,amt,kind:'debtpay',cat:'debt',debtId:it.x.id,payKind:'interest',method:it.x.method||'instapay',forMonth:ym,note:'فايدة '+it.x.name+' (قبل بداية التطبيق)',pre:true});it.x.interestEst=amt}n++});
     save();closeSheet();toast(`✓ اتسجل ${n} التزام إنهم اتدفعوا`);render()})}
+
+/* ---------- الـ Wish List ---------- */
+const PRIO={need:{n:'ضروري',c:'late',r:0},soon:{n:'محتاجه قريب',c:'due',r:1},want:{n:'نفسي فيه',c:'soon',r:2}};
+const WFOR={me:'ليا',home:'للبيت',wife:'لمراتي'};let wishFilter='all';
+const wishSort=(a,b)=>PRIO[a.prio].r-PRIO[b.prio].r||(a.when||'9999').localeCompare(b.when||'9999');
+function wishRow(w){return`<div class="it" data-wish="${w.id}"><div class="ic" style="background:#9887ef30">${w.status==='bought'?'✅':'🎁'}</div><div class="mid"><div class="t">${esc(w.name)}</div><div class="s">${WFOR[w.for]||''}${w.when?' · '+fmtM(w.when):''}${+w.saved?' · متحوّش '+money(w.saved):''}</div></div>${w.status==='bought'?`<span class="tag paid">اتشرى</span>`:`<span class="tag ${PRIO[w.prio].c}">${PRIO[w.prio].n}</span>`}</div>`}
+function wishVerdict(w){
+  const late=allReminders().filter(r=>r.s.st==='late');const bal=balance()-reserved();const daily=avgDaily()||0;const pay=expectedPayday();const left=pay?diffDays(pay,today()):null;
+  const runway=daily>0?Math.floor(Math.max(bal,0)/daily):null;const intr=DB.debts.filter(d=>d.interestDay&&debtBalance(d)>0);const intrM=sum(intr,d=>+d.interestEst||0);
+  const urgent=DB.debts.filter(d=>debtBalance(d)>0&&(d.deadline&&diffDays(d.deadline,today())<45||d.onSalary));
+  if(late.length)return{k:'bad',e:'🛑',t:`استنى خالص. عندك ${late.length} التزام متأخر (${esc(late[0].who)}). مفيش شرا قبل ما دول يتقفلوا.`};
+  if(left!=null&&runway!=null&&runway<left)return{k:'bad',e:'✋',t:`مش دلوقتي. فلوسك على المعدل ده تكفي ${runway} يوم والمرتب بعد ${left} يوم. أي شرا هيبقى على حساب الأكل والمواصلات.`};
+  if(w.prio==='want'&&intr.length)return{k:'warn',e:'💳',t:`نفسك فيه، ماشي، بس انت بتدفع حوالي ${plain(intrM)} ج فوايد كل شهر. كل جنيه بيروح هنا هو جنيه مخفّضش بيه الكريديت. أجّله لحد ما تقفل كارت واحد على الأقل، أو حوّش له من الدخل الإضافي بس.`};
+  if(urgent.length&&w.prio!=='need')return{k:'warn',e:'🤝',t:`عندك ${esc(urgent[0].name)} ميعاده قريب. خلّص الوعد ده الأول وبعدين فكر في ${esc(w.name)}.`};
+  if(w.prio==='need')return{k:'info',e:'🧠',t:`لو ضروري فعلًا: هات أرخص حاجة كويسة مش أغلى حاجة، وقارن ٣ أماكن. ولو هتقسّط، يبقى تقسيط من غير فوايد بس (فاليو بدون فوايد مثلًا)، ومتعدّيش قسط يخلّي التزاماتك أكتر من نص المرتب.`};
+  return{k:'good',e:'👍',t:`وضعك يستحمل لو الفلوس جاية من التحويش أو الدخل الإضافي، مش من فلوس الشهر. حوّش له الأول وبعدين اشتري.`}}
+function viewWish(){const fl=w=>wishFilter==='all'||w.for===wishFilter;const open=(DB.wishes||[]).filter(w=>w.status!=='bought'&&fl(w)).sort(wishSort);const done=(DB.wishes||[]).filter(w=>w.status==='bought'&&fl(w));
+  return`<div class="top"><div><h1>الـ Wish List 🎁</h1><div class="sub">${open.length} حاجة نفسك فيها${reserved()?' · متحوّش '+money(reserved()):''}</div></div><button class="iconbtn" data-act="addWish">＋</button></div>
+  <div class="chips">${[['all','الكل'],...Object.entries(WFOR).map(([k,v])=>[k,v.replace(/^ل(ل)?/,'$1'==='ل'?'':'').trim()])].map(([k,v])=>`<button class="chip ${wishFilter===k?'on':''}" data-wf="${k}">${k==='all'?'الكل':{me:'🙋 أنا',home:'🏠 البيت',wife:'💐 مراتي'}[k]} <b class="num">${(DB.wishes||[]).filter(w=>w.status!=='bought'&&(k==='all'||w.for===k)).length}</b></button>`).join('')}</div>
+  ${['need','soon','want'].map(p=>{const l=open.filter(w=>w.prio===p);return l.length?`<h2>${PRIO[p].n}</h2><div class="card list">${l.map(wishRow).join('')}</div>`:''}).join('')||'<div class="card empty">لسه مفيش حاجات. دوس ＋ وضيف أول حاجة نفسك فيها.</div>'}
+  <button class="btn sec" data-act="addWish" style="margin-top:6px">＋ ضيف حاجة</button>
+  ${done.length?`<h2>اتشرت ✅</h2><div class="card list">${done.map(wishRow).join('')}</div>`:''}`}
+function wishSheet(id){const w=DB.wishes.find(x=>x.id===id);if(!w)return;const v=wishVerdict(w);
+  openSheet(`<h2 style="margin-top:0">🎁 ${esc(w.name)} <span class="tag ${w.status==='bought'?'paid':PRIO[w.prio].c}">${w.status==='bought'?'اتشرى':PRIO[w.prio].n}</span></h2>
+  <div class="sub" style="margin-bottom:10px">${WFOR[w.for]||''}${w.when?' · عايزه '+fmtM(w.when):' · مش مستعجل'}${w.note?' · '+esc(w.note):''}${w.link?` · <a href="${esc(w.link)}" target="_blank" rel="noopener" style="color:var(--blue)">اللينك</a>`:''}</div>
+  ${w.status==='bought'?`<div class="advice good"><div class="e">✅</div><div>اتشرى بـ ${money(w.paid||0)} يوم ${fmtD(w.boughtOn)}</div></div>`:`
+  <h3>رأي المستشار</h3><div class="advice ${v.k}"><div class="e">${v.e}</div><div>${v.t}</div></div>
+  <h3 style="margin-top:14px">التحويش ليها</h3><div class="sub" style="margin-bottom:8px">متحوّش دلوقتي: <b>${money(w.saved||0)}</b> — الفلوس دي بتتحجز من "المتاحة" عشان متتصرفش بالغلط.</div>
+  <div class="row"><input id="wAmt" inputmode="decimal" placeholder="المبلغ"><button class="btn small" id="wAdd" style="flex:none">＋ حوّش</button><button class="btn small sec" id="wSub" style="flex:none">－ رجّع</button></div>
+  <h3 style="margin-top:16px">اشتريتها؟</h3><div class="row"><input id="wPaid" inputmode="decimal" placeholder="دفعت كام؟"><select id="wMeth">${Object.entries(METHODS).map(([k,m])=>`<option value="${k}">${m}</option>`).join('')}</select></div><div style="height:8px"></div><button class="btn" id="wBuy" style="background:var(--g3)">✓ اشتريتها</button>`}
+  <div style="height:12px"></div><div class="grid2"><button class="btn sec" id="edit">✏️ تعديل</button><button class="btn danger" id="del">مسح</button></div>`,b=>{
+    const amt=()=>+digits(b.querySelector('#wAmt').value)||0;
+    if(w.status!=='bought'){
+      b.querySelector('#wAdd').onclick=()=>{const a=amt();if(!a)return toast('اكتب المبلغ');w.saved=(+w.saved||0)+a;save();toast('اتحوّش ✓');wishSheet(id);render()};
+      b.querySelector('#wSub').onclick=()=>{const a=amt();if(!a)return toast('اكتب المبلغ');w.saved=Math.max(0,(+w.saved||0)-a);save();toast('رجعت للمتاح');wishSheet(id);render()};
+      b.querySelector('#wBuy').onclick=()=>{const p=+digits(b.querySelector('#wPaid').value)||0;if(!p)return toast('اكتب دفعت كام');const m=b.querySelector('#wMeth').value;
+        const cat=w.for==='home'?'home':(w.cat||'other');DB.tx.push({id:uid(),d:today(),amt:p,kind:'expense',cat,method:m,cardId:m==='credit'?defaultCard():undefined,note:'🎁 '+w.name,wishId:w.id});
+        Object.assign(w,{status:'bought',paid:p,boughtOn:today(),saved:0});save();closeSheet();toast('مبروك 🎉 اتسجلت كمصروف');render()}}
+    b.querySelector('#edit').onclick=()=>wishForm(w);
+    b.querySelector('#del').onclick=()=>{if(!confirmInline(b.querySelector('#del')))return;DB.wishes=DB.wishes.filter(x=>x.id!==id);save();closeSheet();render()}})}
+function wishForm(w){const isNew=!w;w=w||{id:uid(),name:'',prio:'want',for:'home',when:'',note:'',link:'',saved:0,status:'open'};
+  openSheet(`<h2 style="margin-top:0">${isNew?'حاجة جديدة نفسك فيها':'تعديل '+esc(w.name)}</h2>
+  <label class="f"><span>عايز تشتري إيه؟</span><input id="wN" value="${esc(w.name)}" placeholder="مثلًا: غرفة أطفال"></label>
+  <label class="f"><span>الأولوية</span></label><div class="seg" id="wP">${Object.entries(PRIO).map(([k,p])=>`<button data-p="${k}" class="${w.prio===k?'on':''}">${p.n}</button>`).join('')}</div>
+  <div class="row"><label class="f"><span>لمين</span><select id="wF">${Object.entries(WFOR).map(([k,v])=>`<option value="${k}" ${w.for===k?'selected':''}>${v}</option>`).join('')}</select></label><label class="f"><span>عايزه امتى (اختياري)</span><input id="wW" type="month" value="${w.when||''}"></label></div>
+  <label class="f"><span>لينك (اختياري)</span><input id="wL" value="${esc(w.link||'')}" placeholder="https://..." style="direction:ltr"></label>
+  <label class="f"><span>ملاحظة</span><input id="wNo" value="${esc(w.note||'')}"></label>
+  <button class="btn" id="ok">احفظ</button>`,b=>{let prio=w.prio;b.querySelectorAll('[data-p]').forEach(x=>x.onclick=()=>{prio=x.dataset.p;b.querySelectorAll('[data-p]').forEach(y=>y.classList.toggle('on',y===x))});
+    b.querySelector('#ok').onclick=()=>{const g=i=>b.querySelector(i).value.trim();if(!g('#wN'))return toast('اكتب اسم الحاجة');
+      Object.assign(w,{name:g('#wN'),prio,for:b.querySelector('#wF').value,when:g('#wW'),link:g('#wL'),note:g('#wNo')});if(isNew){DB.wishes=DB.wishes||[];DB.wishes.push(w)}save();closeSheet();toast('اتحفظ ✓');if(isNew)wishSheet(w.id);render()}})}
 
 /* ---------- الالتزامات: إضافة وتعديل ---------- */
 function oblSheet(id){const o=DB.obligations.find(x=>x.id===id);if(!o)return;const s=oblStatus(o);const pays=DB.tx.filter(t=>t.oblId===id).sort((a,b)=>b.d.localeCompare(a.d)).slice(0,6);
