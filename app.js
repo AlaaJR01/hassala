@@ -277,7 +277,7 @@ function viewHome(){
   const adv=advisor()[0];
   return`<div class="top"><div><div class="sub">أهلًا${s.name?' يا '+esc(s.name):''} 👋 ${syncDot()}</div><h1>حصّالة</h1></div><button class="iconbtn" data-go="settings">⚙️</button></div>
   ${banner}${!DB.debts.length&&!DB.obligations.length?vaultCard():''}
-  <div class="hero g1"><div style="opacity:.85;font-weight:600">الفلوس المتاحة معاك</div><div class="big">${money(bal)}</div>${reserved()?`<div style="opacity:.85;font-size:13px;position:relative;z-index:1">+ ${money(reserved())} متحوّشين للـ Wish List</div>`:''}
+  <div class="hero g1"><div style="opacity:.85;font-weight:600">الفلوس المتاحة معاك</div><div class="big">${money(bal)}</div>${reserved()?`<div style="position:relative;z-index:1;margin-top:6px;background:#ffffff1f;border-radius:14px;padding:8px 12px;font-size:13.5px">${DB.wishes.filter(w=>w.status!=='bought'&&+w.saved).map(w=>`🐷 <b>${money(w.saved)}</b> متحوّشين عشان تشتري <b>${esc(w.name)}</b>`).join('<br>')}<div style="opacity:.8;font-size:12px;margin-top:2px">مفصولين عن الفلوس المتاحة</div></div>`:''}
   <div class="row">${since!=null?`<span class="pill">${since} يوم من آخر مرتب</span>`:'<span class="pill">لسه مسجلتش مرتب</span>'}
   ${left!=null&&left>=0?`<span class="pill">المرتب بعد ${left} يوم</span>`:''}${runway!=null?`<span class="pill">تكفي ~${runway} يوم</span>`:''}</div></div>
   <div class="grid2"><div class="mini g2"><div class="l">صرفت من آخر مرتب</div><div class="v">${money(st.spent)}</div></div>
